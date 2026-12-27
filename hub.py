@@ -1,0 +1,181 @@
+"""Find, try and install individual developer skills from a trusted local checkout."""
+import argparse
+import filecmp
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+
+
+ENTRYPOINTS = {
+    "android-root-guide": "preflight.py",
+    "android-3d-game-developer": "frame_budget.py",
+    "rooted-android-driver-engineer": "profile.py",
+    "senior-web-developer": "journey.py",
+    "web-android-reverse-engineering": "analyze.py",
+}
+
+
+def entrypoint(skill):
+    return skill / "scripts" / ENTRYPOINTS.get(skill.name, "tool.py")
+
+
+def catalog():
+    result = {}
+    for path in sorted(ROOT.glob("*/SKILL.md")):
+        if path.parent.is_symlink() or path.is_symlink():
+            raise ValueError("Use real directories for installed skills")
+        header = path.read_text(encoding="utf-8").split("---", 2)[1]
+        values = dict(line.split(": ",1) for line in header.splitlines() if ": " in line)
+        if values["name"] != path.parent.name:
+            raise ValueError("Mismatched skill name " + path.parent.name)
+        result[path.parent.name] = values["description"].strip('"')
+    return result
+
+
+IGNORE = shutil.ignore_patterns(".git", ".godot", "__pycache__", "*.pyc", ".venv",
+                                ".env", ".env.*", ".DS_Store")
+
+
+def packs(names):
+    groups = json.loads((ROOT / "packs.json").read_text(encoding="utf-8"))
+    for key, members in groups.items():
+        if (not isinstance(members, list) or not members or len(set(members)) != len(members)
+                or set(members) - names.keys()):
+            raise ValueError(f"Check pack {key}")
+    return groups
+
+
+def inventory(folder):
+    files = {}
+    for item in folder.iterdir():
+        if IGNORE(folder, [item.name]):
+            continue
+        if item.is_symlink():
+            raise ValueError("Refusing to follow a link")
+        if item.is_dir():
+            for rel, child in inventory(item).items():
+                files[Path(item.name) / rel] = child
+        elif item.is_file():
+            files[Path(item.name)] = item
+        else:
+            raise ValueError("Unexpected special file")
+    return files
+
+
+def status(source, directory):
+    target = directory.expanduser() / source.name
+    if target.is_symlink():
+        raise ValueError("Refusing to follow a linked installation")
+    if not target.exists():
+        return {"name": source.name, "state": "missing"}
+    expected, actual = inventory(source), inventory(target)
+    changed = [p for p in expected.keys() & actual.keys()
+               if not filecmp.cmp(expected[p], actual[p], shallow=False)]
+    missing = expected.keys() - actual.keys()
+    extra = actual.keys() - expected.keys()
+    return dict(name=source.name, state="different" if changed or missing or extra else "current",
+                changed=len(changed), missing=len(missing), extra=len(extra))
+
+
+def destination(source, directory):
+    target = directory.expanduser().resolve() / source.name
+    if target.is_relative_to(source.resolve()):
+        raise ValueError("Choose a destination outside the source skill")
+    if any(p.is_symlink() for p in source.rglob("*")):
+        raise ValueError("Symlink in source tree")
+    if target.exists() or target.is_symlink():
+        raise ValueError(f"Preserving existing installation at {target}")
+    return target
+
+
+def install(source, directory):
+    target = destination(source, directory)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target, ignore=IGNORE)
+    return target
+
+
+def main():
+    names = catalog()
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    listing = commands.add_parser("list", help="Search names and descriptions")
+    listing.add_argument("keywords", nargs="*")
+    listing.add_argument("--json", action="store_true", help="Print a machine-readable catalog")
+    runner = commands.add_parser("run", help="Run a packaged tool on your own files")
+    runner.add_argument("skill", choices=names)
+    runner.add_argument("args", nargs=argparse.REMAINDER, help="Arguments for the skill tool")
+    groups = packs(names)
+    commands.add_parser("packs", help="Show task-based groups")
+    for action in ("test", "demo"):
+        commands.add_parser(action).add_argument("skill", choices=names)
+    for action in ("install", "status"):
+        sub = commands.add_parser(action)
+        sub.add_argument("skill", nargs="*", help="Skill names")
+        sub.add_argument("--pack", action="append", choices=groups, default=[])
+        sub.add_argument("--to", type=Path, required=True, help="Parent skills folder")
+        if action == "install":
+            sub.add_argument("--dry-run", action="store_true", help="Check paths without copying")
+    args = parser.parse_args()
+    if args.action == "packs":
+        for key, members in groups.items():
+            print(f"{key:<12} {' '.join(members)}")
+        return 0
+    if args.action == "list":
+        rows = [{"name": name, "description": desc,
+                 "entrypoint": entrypoint(ROOT / name).relative_to(ROOT).as_posix()}
+                for name, desc in names.items()
+                if all(term.casefold() in (name + " " + desc).casefold() for term in args.keywords)]
+        if args.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for row in rows:
+                print(f"{row['name']:<34} {row['description']}")
+        return 0
+    if args.action in ("install", "status"):
+        wanted = args.skill + [name for key in args.pack for name in groups[key]]
+        if not wanted and args.action == "status":
+            wanted = list(names)
+        if not wanted or set(wanted) - names.keys():
+            parser.error("Specify known skills or --pack NAME")
+        try:
+            selected = [ROOT / name for name in dict.fromkeys(wanted)]
+            if args.action == "status":
+                rows = [status(source, args.to) for source in selected]
+                print(json.dumps(rows, indent=2))
+                return int(any(row["state"] != "current" for row in rows))
+            # Check every known conflict before copying the first folder.
+            for source in selected:
+                destination(source, args.to)
+            for source in selected:
+                print(destination(source, args.to) if args.dry_run else install(source, args.to))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        return 0
+    skill = ROOT / args.skill
+    if args.action == "run":
+        tool = entrypoint(skill)
+        if tool.is_symlink() or not tool.is_file() or not tool.resolve().is_relative_to(skill):
+            parser.error("Missing or invalid packaged tool")
+        # Resolve user arguments in the caller's working directory, without a shell.
+        return subprocess.run([sys.executable, "-B", str(tool), *(args.args or ["--help"])]).returncode
+    if args.action == "test":
+        cmd = ["-m", "unittest", "discover", "-s", "tests", "-v"]
+    else:
+        commands = {
+            "android-root-guide":["scripts/preflight.py", "--compare", "examples/adb.json", "examples/fastboot.json"],
+            "android-3d-game-developer":["scripts/frame_budget.py","examples/frames.csv"],
+            "rooted-android-driver-engineer":["scripts/profile.py", "examples/gaming.json", "--summarize", "examples/samples.csv"],
+            "senior-web-developer":["-m","unittest","discover","-s","tests","-p","test_reservations.py"],
+            "web-android-reverse-engineering":["scripts/analyze.py","har","examples/before.har","--compare","examples/after.har"],
+        }
+        cmd = commands.get(args.skill, ["scripts/tool.py","examples/case.json"])
+    return subprocess.run([sys.executable, "-B", *cmd], cwd=skill).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

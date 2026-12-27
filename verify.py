@@ -1,0 +1,239 @@
+"""Run independent tool suites, contract checks and a Godot gameplay test."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+PY = [sys.executable, "-B"]
+WEB = ROOT / "senior-web-developer"
+RE = ROOT / "web-android-reverse-engineering"
+DRIVER = ROOT / "rooted-android-driver-engineer"
+GAME = ROOT / "android-3d-game-developer"
+ANDROID = ROOT / "android-root-guide"
+SKILLS = sorted(path.parent for path in ROOT.glob("*/SKILL.md"))
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def run(cwd, argv):
+    result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise ValueError((result.stderr + result.stdout)[-1800:])
+    return result.stdout + result.stderr
+
+
+def structure():
+    for skill in SKILLS:
+        content = (skill / "SKILL.md").read_text(encoding="utf-8")
+        header = content.split("---", 2)
+        require(len(header) == 3 and "name: " + skill.name in header[1].splitlines()
+                and "description:" in header[1], skill.name)
+        require((skill / "README.md").is_file(), "Missing README")
+        for page in skill.rglob("*.md"):
+            body = page.read_text(encoding="utf-8")
+            for link in re.findall(r"\]\(([^)]+)\)", body):
+                if link.startswith(("https://", "http://", "#")):
+                    continue
+                target = (page.parent / link.partition("#")[0]).resolve()
+                require(target.is_file() and target.is_relative_to(skill), f"{page} {link}")
+    require({ANDROID, DRIVER, RE, GAME, WEB} <= set(SKILLS), "Missing original package")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    require(f"{len(SKILLS)} standalone skills" in readme, "Update README count")
+    require(f"{len(SKILLS)} skills" in (ROOT / "assets/hub.svg").read_text(encoding="utf-8"),
+            "Update banner count")
+    for page in ROOT.glob("*.md"):
+        for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+            if not link.startswith(("https://", "http://", "#")):
+                target = (ROOT / link.partition("#")[0]).resolve()
+                require(target.exists() and target.is_relative_to(ROOT), f"{page} {link}")
+    for skill in SKILLS:
+        interface = (skill / "agents/openai.yaml").read_text(encoding="utf-8")
+        require(all(f"  {key}: " in interface for key in
+                    ("display_name", "short_description", "default_prompt")), skill.name)
+        require("$" + skill.name + " " in interface, "Wrong invocation in " + skill.name)
+        require(f"]({skill.name}/)" in readme, skill.name)
+    return f"{len(SKILLS)} independent packages"
+
+
+def demos(folder):
+    from hub import install
+    for skill in SKILLS:
+        run(ROOT, PY + ["hub.py", "demo", skill.name])
+        target = install(skill, folder / "installed")
+        require((target / "SKILL.md").read_bytes() == (skill / "SKILL.md").read_bytes(), "Copy failure")
+        try:
+            install(skill, folder / "installed")
+        except ValueError:
+            continue
+        raise ValueError("Existing installation overwritten")
+    return f"{len(SKILLS)} demos and protected installs"
+
+
+def suite(skill):
+    output = run(skill, PY + ["-m", "unittest", "discover", "-s", "tests"])
+    match = re.search(r"Ran (\d+) tests?", output)
+    require(match and int(match[1]) and "skipped=" not in output, output)
+    return match[0]
+
+
+def hub_checks(folder):
+    cmd = PY + [str(ROOT / "hub.py")]
+    items = json.loads(run(folder, cmd + ["list", "--json"]))
+    require([r["name"] for r in items] == [s.name for s in SKILLS], "Incomplete catalog")
+    for row in items:
+        require((ROOT / row["entrypoint"]).is_file(), row["entrypoint"])
+        require("usage:" in run(folder, cmd + ["run", row["name"]]).lower(), row["name"])
+    place = folder / "batch"
+    names = ["android-compose-developer", "android-localization-engineer"]
+    run(folder, cmd + ["install", *names, "--to", str(place)])
+    require(all((place / name / "SKILL.md").is_file() for name in names), "Batch installation")
+    extra = "offline-sync-engineer"
+    result = subprocess.run(cmd + ["install", extra, names[0], "--to", str(place)],
+                            cwd=folder, capture_output=True, timeout=20)
+    require(result.returncode == 2 and not (place / extra).exists(), "Batch conflict")
+    return f"{len(items)} entry points, multi-install and conflict preservation"
+
+
+def pack_checks(folder):
+    from hub import catalog, packs
+    groups = packs(catalog())
+    require(set().union(*groups.values()) == {s.name for s in SKILLS}, "Pack coverage")
+    cmd = PY + [str(ROOT / "hub.py")]
+    place = folder / "skills with spaces"
+    selection = ["--pack", "agents", "--pack", "web", "--to", str(place)]
+    expected = set(groups["agents"] + groups["web"])
+    plan = run(folder, cmd + ["install", "--dry-run", *selection])
+    require(len(plan.splitlines()) == len(expected) and not place.exists(), "Dry run wrote files")
+    run(folder, cmd + ["install", *selection])
+    rows = json.loads(run(folder, cmd + ["status", *selection]))
+    require({row["name"] for row in rows if row["state"] == "current"} == expected, "Pack copy")
+    target = place / "llm-cache-engineer"
+    (target / ".env").write_text("ignored", encoding="utf-8")
+    run(folder, cmd + ["status", *selection])
+    (target / "SKILL.md").write_text("edited", encoding="utf-8")
+    (target / "LICENSE").unlink()
+    (target / "notes.txt").write_text("added", encoding="utf-8")
+    changed = subprocess.run(cmd + ["status", "llm-cache-engineer", "canary-release-engineer",
+                                    "--to", str(place)], cwd=folder, capture_output=True, timeout=20)
+    drift, absent = json.loads(changed.stdout)
+    require(changed.returncode == 1 and drift["state"] == "different"
+            and drift["changed"] == drift["missing"] == drift["extra"] == 1
+            and absent["state"] == "missing", "Local edits or missing installs went unnoticed")
+    invalid = subprocess.run(cmd + ["install", "../outside", "--to", str(place)], cwd=folder,
+                             capture_output=True, timeout=20)
+    require(invalid.returncode == 2, "Unknown skill accepted")
+    return f"{len(groups)} packs, preview, overlap, copy, edits and missing files"
+
+
+def native_inputs(folder):
+    cmd = PY + [str(ROOT / "hub.py"), "run"]
+    specs = {
+        "accessibility-engineer": ["html"],
+        "android-localization-engineer": ["base", "translated"],
+        "dependency-review-engineer": ["before", "after"],
+        "offline-sync-engineer": ["base", "local", "remote"],
+        "postgres-query-engineer": ["plan"],
+        "frontend-performance-engineer": ["har"]
+    }
+    specs["android-startup-engineer"] = ["baseline", "candidate"]
+    for name, keys in specs.items():
+        data = json.loads((ROOT/name/"examples/case.json").read_text(encoding="utf-8"))
+        if name == "frontend-performance-engineer":
+            data = {"har": {"log": data["log"]}}
+        case_path = folder / "local data.json"
+        case_path.write_text(json.dumps(data), encoding="utf-8")
+        output = json.loads(run(folder, cmd + [name, case_path.name]))
+        paths = []
+        for key in keys:
+            value = data[key]
+            path = folder / (key + " input")
+            path.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8-sig")
+            paths.append(path.name)
+        if name == "android-startup-engineer":
+            config = {k: v for k, v in data.items() if k not in keys}
+            case_path.write_text(json.dumps(config), encoding="utf-8")
+            direct = json.loads(run(folder, cmd + [name, case_path.name, "--reports", *paths]))
+        else:
+            direct = json.loads(run(folder, cmd + [name, "--files", *paths]))
+        require(output == direct, "Inconsistent input modes in " + name)
+    return f"{len(specs)} native file readers agree with their JSON cases"
+
+
+def module_check(folder):
+    output = folder / "device"
+    run(DRIVER, PY + ["scripts/profile.py", "examples/gaming.json", str(output)])
+    with zipfile.ZipFile(output / "gaming_sample.zip") as z:
+        require(sorted(z.namelist()) == ["action.sh", "module.prop"], "ZIP layout")
+        require(z.read("action.sh") == (output / "action.sh").read_bytes(), "Unmatched source")
+    run(output, ["sh", "-n", "action.sh"])
+    return "new ZIP, exact source and shell syntax"
+
+
+def routes(folder):
+    cmd = PY + ["scripts/journey.py", "--fixture", "--metrics", "--out", str(folder / "ui")]
+    if os.environ.get("SKILL_CHROMIUM"):
+        cmd.extend(["--chromium", os.environ["SKILL_CHROMIUM"]])
+    rows = json.loads(run(WEB, cmd))
+    require({r["viewport"] for r in rows} == {"phone", "tablet", "desktop"}, "Missing viewport")
+    cmd = PY + ["hub.py", "run"]
+    a11y = json.loads(run(ROOT, cmd + ["accessibility-engineer", "--files", str(WEB/"examples/form.html")]))
+    require(not a11y["issues"] and a11y["references"] == 2, "Form references")
+    for r in rows:
+        file = folder / "ui" / (r["viewport"] + ".metrics.json")
+        report = json.loads(run(RE, PY + ["scripts/analyze.py", "har", str(file)]))
+        perf = json.loads(run(ROOT, cmd + ["frontend-performance-engineer", "--files", str(file)]))
+        require(perf["buckets"]["total"]["requests"] == r["finished_requests"], "HAR counts")
+        require(r["passed"] and report["input"]["facts"]["entries"] == r["finished_requests"]
+                and r["finished_requests"] >= 2, "Incomplete navigation or measurement")
+    return "three rendered journeys, accessibility references and two independent HAR readers"
+
+
+def game(folder):
+    project = folder / "tide-relay"
+    shutil.copytree(GAME / "starter/tide-relay", project, ignore=shutil.ignore_patterns(".godot"))
+    executable = os.environ.get("GODOT_BIN") or shutil.which("godot4") or "godot"
+    output = run(project, [executable, "--headless", "--fixed-fps", "60", "--path", str(project),
+                           "--script", "verify.gd", "--quit-after", "3600"])
+    require("TIDE_RELAY failures=0" in output and "ERROR:" not in output, output[-1000:])
+    return "pickup, return, pause, touch, timeout, fall and retry"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, help="New JSON report path")
+    args = parser.parse_args()
+    results = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        checks = {"structure": structure, **{s.name: (lambda s=s: suite(s)) for s in SKILLS},
+                  "demos_and_install": lambda: demos(folder),
+                  "hub_commands": lambda: hub_checks(folder),
+                  "packs": lambda: pack_checks(folder),
+                  "native_inputs": lambda: native_inputs(folder),
+                  "profile_to_zip": lambda: module_check(folder),
+                  "browser_to_analyzer": lambda: routes(folder),
+                  "godot_gameplay": lambda: game(folder)}
+        for name, check in checks.items():
+            try:
+                results[name] = {"ok": True, "result": check()}
+            except (OSError, ValueError, KeyError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
+                results[name] = {"ok": False, "error": str(exc)}
+            print(name, results[name], flush=True)
+    if args.report:
+        with args.report.open("x", encoding="utf-8") as f:
+            json.dump(results, f, indent=2)
+    return int(not all(item["ok"] for item in results.values()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
