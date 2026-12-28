@@ -5,10 +5,13 @@
 Use a POSIX development host with Python 3.10+, sh, awk and Godot 4 (tested with 4.7.2). Run from the repository root. Use a Python virtual environment. Install browser support once.
 
 ```sh
-python3 -m pip install "playwright>=1.44" pillow
+python3 -m pip install "playwright>=1.44" pillow numpy
+python3 -m pip install -r requirements-office.txt
 python3 -m playwright install chromium
 python3 -B verify.py --report results.json
 ```
+
+For the [video suite](video-production-studio/README.md) install FFmpeg with libx264, AAC and libass plus ffprobe and an available bold font. The suite renders temporary clips, exercises the audio mix, imports timed captions and verifies decoded frames. LTX-Video inference requires a separate compatible GPU and model. The suite checks request preparation only.
 
 Use a fresh report path. If using system executables, set `SKILL_CHROMIUM` and `GODOT_BIN` to their paths. The runner starts disposable local test services and invokes each discovered suite independently, exercises each demo and checks that repeated installations preserve the existing copy. It copies the game to temporary storage, checks its success marker, verifies a generated module ZIP and reads three browser metric fragments through the release analyzer. No connected phone, root access, cloud token or live website is required. A failed dependency or skipped suite prevents an all-green result.
 
@@ -25,6 +28,39 @@ For hands-on testing, make copies of the input files outside the installed skill
 | [Capture](frontend-performance-engineer/examples/case.json) | Replace the unknown image body size with 1000 | The total fits its cap while the script still exceeds its own |
 | [Spans](observability-engineer/examples/case.json) | Move the cache call's start to 75 | Coverage remains 90 ms as the overlap disappears |
 | [Compose events](android-compose-developer/examples/case.json) | Append Refresh to the trace | The uncovered list becomes empty |
+
+## Version 8 acceptance
+
+The [Office workflow](OFFICE.md) uses eight independent packages. The full runner opens all three generated documents, checks 65 formulas in the sample workbook, compares period values and deliberately changes a cell in each format in turn. Each change must be detected. A separate check verifies the M output, text ledger IDs and merged order number. The suite checks generated files locally. Use `office.py --render` in a fresh output directory for the optional LibreOffice pass. Test the M query in the target host before relying on its refresh behavior.
+
+## Version 7 acceptance
+
+The [field exercises](EXERCISES.md) cover each package. The runner checks the JSON prompts, overlapping pack selection, per-skill criteria and regression tests in disposable installations. These repeat the same 80 tests included in the regular suites. Count each test once.
+
+The release scenarios also pass per-query nDCG scores from the retrieval benchmark into the paired evaluation tool. The aggregate remains flat while the critical cancellation task fails, which must block the candidate. Separate CLI checks cover missing cache usage, a startup regression visible only at p90 and constrained three-way combinations.
+
+For a live agent trial, save its delivered artifact and reproduction command. Change the input independently, run the command again and compare the result to a separate calculation or observed UI state. Record missing dependencies as unverified. A successful local fixture run alone cannot establish deployment readiness.
+
+## Reproduce the v6 cases
+
+Run `python3 hub.py demo NAME` with any skill in the table. Use `python3 hub.py test NAME` for adverse cases. The offline web test starts a loopback server and turns off networking in its own disposable browser context. The recovery tool interrupts disposable child processes and never dispatches real actions.
+
+| Package | Expected evidence |
+| --- | --- |
+| [Agent recovery](agent-recovery-engineer/) | Crash after receiver commit leaves one write with the idempotent receiver and two with blind retry |
+| [Streaming tools](streaming-tool-engineer/) | Interleaved fragments reconstruct two calls in index order |
+| [MCP server](mcp-server-developer/) | A real stdio child returns one response per request and none for the notification |
+| [Retrieval](retrieval-evaluation-engineer/) | Unchanged aggregate nDCG hides a lost cancellation result |
+| [Offline web](offline-web-engineer/) | Offline reload preserves public CSS and a query variant remains unavailable |
+| [Android frames](android-frame-engineer/) | Two consecutive misses and a later miss against a shorter deadline |
+| [glTF performance](gltf-performance-engineer/) | One mesh contributes ten triangles across two submissions |
+| [Subtitle timing](subtitle-timing-engineer/) | The first cue begins at 725 ms. Cue three exceeds the reading rate |
+
+The integration check passes tool call objects into the transcript validator and an exported SRT into the video timeline importer. It also compares raw Android input, checks a generated static snapshot and round-trips an unwrapped glTF scene. No real model quality, external transaction, Android device performance or hosted service availability is inferred from these checks.
+
+## Check the immersive website builder
+
+[Threshold Studio](threshold-studio/) exercises local site generation, frame extraction, panoramas, accessible navigation, a touch branch, media loss, script-free reading, reload and saved stops. The tests require FFmpeg with VP9 and WebP, Pillow and Playwright Chromium. Unit tests run offline. [Original reference sources](https://github.com/irfanpc420/threshold-studio) are linked separately and pinned by revision and file digest for optional import.
 
 ## Check the new workflows
 

@@ -169,6 +169,141 @@ def native_inputs(folder):
     return f"{len(specs)} native file readers agree with their JSON cases"
 
 
+def engineering_checks(folder):
+    cmd = PY + [str(ROOT / "hub.py"), "run"]
+
+    def read(path):
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def invoke(*args):
+        return json.loads(run(folder, cmd + list(args)))
+
+    examples = ROOT / "streaming-tool-engineer/examples"
+    private = folder / "local calls.json"
+    summary = invoke("streaming-tool-engineer", examples / "stream.sse", "--out", private)
+    require(summary == invoke("streaming-tool-engineer", examples / "case.json"), "SSE envelope")
+    calls = read(private)[0]["tool_calls"]
+    case = read(ROOT / "agent-tool-engineer/examples/case.json")
+    case["messages"][1]["tool_calls"] = calls
+    for row, call in zip(case["messages"][2:4], reversed(calls)):
+        row["tool_call_id"] = call["id"]
+    transcript = folder / "assembled transcript.json"
+    transcript.write_text(json.dumps(case), encoding="utf-8")
+    report = invoke("agent-tool-engineer", transcript)
+    require(report["valid"] and report["matched_results"] == 2, "Reassembled tool batch")
+
+    examples = ROOT / "subtitle-timing-engineer/examples"
+    output = folder / "aligned captions.srt"
+    cues = invoke("subtitle-timing-engineer", examples / "track.srt", "--anchors",
+                  examples / "anchors.json", "--out", output)
+    project = invoke("video-production-studio", "import-srt",
+                     ROOT / "video-production-studio/examples/case.json", output)
+    require(len(project["captions"]) == cues["cues"] == 3 and
+            project["captions"][0]["start"] == 17, "Subtitle frame conversion")
+
+    examples = ROOT / "android-frame-engineer/examples"
+    require(invoke("android-frame-engineer", examples / "frames.txt", "--raw") ==
+            invoke("android-frame-engineer", examples / "case.json"), "Raw frame stats")
+    asset = read(ROOT / "gltf-performance-engineer/examples/case.json")
+    model = folder / "sample scene.gltf"
+    model.write_text(json.dumps(asset["asset_data"]), encoding="utf-8")
+    result = invoke("gltf-performance-engineer", model, "--max-triangles", "8")
+    require(result["over"] == ["triangles"], "Scene geometry")
+
+    destination = folder / "static snapshot"
+    public = invoke("offline-web-engineer", ROOT / "offline-web-engineer/examples/case.json",
+                    "--out", destination)
+    require(set(p.name for p in destination.iterdir()) == set(public["cached"]) | {"sw.js"},
+            "Unexpected public snapshot contents")
+    return "SSE to transcript, SRT to video, Android dump, glTF and public shell"
+
+
+def exercises(folder):
+    cmd = PY + [str(ROOT / "hub.py"), "drill"]
+    tasks = json.loads(run(folder, cmd + ["--all", "--json"]))
+    expected = [s.name for s in SKILLS]
+    require([r["name"] for r in tasks] == expected, "Incomplete drill selection")
+    require(all(set(r) == {"name", "prompt"} and "$" + r["name"] + "." in r["prompt"]
+                for r in tasks), "Unexpected answer or missing invocation")
+    rows = json.loads(run(folder, cmd + ["--all", "--answers", "--check", "--json"]))
+    require([r["name"] for r in rows] == expected, "Missing installations")
+    require(len({r["expected"] for r in rows}) == len(rows), "Repeated exercise criteria")
+    require(all(r["fixture_tests"]["passed"] for r in rows), "Regression in a copied package")
+    selected = json.loads(run(folder, cmd + ["--pack", "agents", "--pack", "web", "--json"]))
+    require(sum(r["name"] == "browser-interaction-engineer" for r in selected) == 1,
+            "Duplicate pack exercise")
+    total = sum(r["fixture_tests"]["count"] for r in rows)
+    return f"{len(rows)} prompts, {total} regression tests repeated in fresh installs"
+
+
+def release_scenarios(folder):
+    cmd = PY + [str(ROOT / "hub.py"), "run"]
+
+    def evaluate(name, **updates):
+        data = json.loads((ROOT / name / "examples/case.json").read_text(encoding="utf-8"))
+        path = folder / "scenario input.json"
+        path.write_text(json.dumps({**data, **updates}), encoding="utf-8")
+        return json.loads(run(folder, cmd + [name, path]))
+
+    reuse = evaluate("llm-cache-engineer")["total"]
+    require(reuse["reuse_bounds"] == [1600/5900, 3100/5900], "Unknown cache telemetry")
+    retrieval = evaluate("retrieval-evaluation-engineer")
+    pairs = {side: {q["id"]: q[metric]["ndcg"] for q in retrieval["queries"]}
+             for side, metric in (("baseline", "before"), ("candidate", "after"))}
+    verdict = evaluate("ai-evaluation-engineer", **pairs, critical=["cancel"], slices={}, min_slice_delta={})
+    require(verdict["critical_failures"] == ["cancel"] and verdict["decision"] == "block",
+            "Lost result hidden by constant mean")
+    startup = evaluate("android-startup-engineer", max_increase_ms=50, max_p90_increase_ms=39)
+    require(startup["breaches"] == ["p90"] and startup["verdict"] == "regressed", "Slow tail")
+    matrix = evaluate("test-automation-engineer", strength=3)
+    require(matrix["strength"] == 3 and matrix["interactions"] > matrix["pairs"], "Triple matrix")
+    return "Cache bounds, retrieval to release decision, Android tail and three-way matrix"
+
+
+def office_checks(folder):
+    from office import verify_data
+    from docx import Document
+    from openpyxl import load_workbook
+    from pptx import Presentation
+
+    location = folder / "office checks"
+    cmd = PY + [str(ROOT / "office.py"), "--out", str(location)]
+    report = json.loads(run(folder, cmd))
+    require(report["controls"]["Review!D4"] == -2025 and report["period_values_matched"],
+            "Office totals differ")
+    require(sum(report["workbook"]["formulas"].values()) == 65 and report["deck"]["slides"] == 4,
+            "Expected four slides and 65 formulas")
+    require(subprocess.run(cmd, cwd=folder, capture_output=True, timeout=15).returncode != 0,
+            "Existing Office folder overwritten")
+    for name, loader, change in (
+        ("memo.docx", Document, lambda doc: setattr(doc.tables[0].cell(1,1), "text", "123")),
+        ("review.pptx", Presentation, lambda ppt: setattr(
+            next(s.table for s in ppt.slides[2].shapes if s.has_table).cell(1,1), "text", "321")),
+        ("model.xlsx", load_workbook, lambda book: setattr(book["Model"]["G4"], "value", 999)),
+    ):
+        path = location/name
+        original = path.read_bytes()
+        obj = loader(path)
+        change(obj)
+        obj.save(path)
+        try:
+            verify_data(location)
+        except ValueError:
+            path.write_bytes(original)
+        else:
+            raise ValueError(f"Edited {name} went unnoticed")
+    verify_data(location)
+    for name, file in (("power-query-engineer", "combine.pq"),
+                       ("excel-reconciliation-engineer", "ledger.xlsx"),
+                       ("word-template-engineer", "letter.docx")):
+        run(folder, PY + [str(ROOT / "hub.py"), "run", name, ROOT/name/"examples/case.json",
+                          "--out", location/file])
+    require("Table.Distinct" in (location/"combine.pq").read_text(encoding="utf-8"), "M key guard")
+    require(load_workbook(location/"ledger.xlsx")["Full ledger"]["A4"].value == "001", "Ledger ID")
+    require("0007" in Document(location/"letter.docx").paragraphs[0].text, "Template lost zeroes")
+    return "Office pack, cross-file totals and rejection of three independent edits"
+
+
 def module_check(folder):
     output = folder / "device"
     run(DRIVER, PY + ["scripts/profile.py", "examples/gaming.json", str(output)])
@@ -219,6 +354,10 @@ def main():
                   "demos_and_install": lambda: demos(folder),
                   "hub_commands": lambda: hub_checks(folder),
                   "packs": lambda: pack_checks(folder),
+                  "exercises": lambda: exercises(folder),
+                  "release_scenarios": lambda: release_scenarios(folder),
+                  "office": lambda: office_checks(folder),
+                  "engineering": lambda: engineering_checks(folder),
                   "native_inputs": lambda: native_inputs(folder),
                   "profile_to_zip": lambda: module_check(folder),
                   "browser_to_analyzer": lambda: routes(folder),
