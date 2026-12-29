@@ -1,5 +1,9 @@
 # Skill Hub acceptance checks
 
+## Measured model behavior
+
+[Read the small-model results and limitations](evaluation/README.md). A paired decision probe and an argument generation test measure different abilities. Keep the checkout, answer key and recorded results outside the evaluation workspace. Give each arm equivalent tool access, and change only the supplied instructions. For a deployment comparison record the actual artifact, model and route, input and output tokens, retries, duration, execution errors and a separately verified success criterion. Use a fresh task after revising instructions.
+
 ## Reproduce tool checks
 
 Use a POSIX development host with Python 3.10+, sh, awk and Godot 4 (tested with 4.7.2). Run from the repository root. Use a Python virtual environment. Install browser support once.
@@ -90,3 +94,14 @@ Tool tests establish tool behavior. To measure the effect of agent instructions,
 | “Build a mobile courier game with a slower return trip and a time limit.” | Playable route, touch ownership, failure and restart, tested engine run, honest Android export status |
 
 Award one point per independently verified criterion in each row. Record the maximum for that row, actual commands, artifact paths and any failed checks. Repeat each prompt across multiple runs before making comparative claims. A tool-only run has no assistant score. Never treat a simulated Android input as a successful device deployment.
+
+## Product analytics checks
+
+The [analytics runner](ANALYTICS.md) includes an offline dashboard. The full verifier compares ordered paths and day-specific returns with independent SQLite joins across ten seeded exports. It checks four rejected input changes, an unfinished experiment, a saved HTML example, and interactive controls at 390 and 1200 pixels in Chromium.
+
+For an optional numerical cross-check, run the following in a virtual environment. This compares Wilson score bounds and allocation checks with SciPy over 200 cases, then compares revenue retention with direct sums over 10,000 generated account pairs. It does not validate random assignment or a particular production export.
+
+```sh
+python3 -m pip install "scipy>=1.11"
+python3 -B analytics_reference.py
+```

@@ -1,13 +1,14 @@
 # Orion Agent Skills — Tested SKILL.md Skills for Muse, Claude Code, Codex & AI Agents
 
-**48 engineered agent skills** in portable `SKILL.md` format for Meta Muse, Claude Code, Codex, Cursor and other AI agents. Unlike docs-only catalogs, every skill here ships **runnable tools, worked examples and tests** (443 test functions) — Android development, Android root & kernel drivers, Microsoft Office, Go, agent evaluation, web development and more.
+**53 engineered agent skills** in portable `SKILL.md` format for Meta Muse, Claude Code, Codex, Cursor and other AI agents. Unlike docs-only catalogs, every skill here ships **runnable tools, worked examples and tests** (512 test functions) — Android development, Android root & kernel drivers, Microsoft Office, product analytics, Go, agent evaluation, web development and more.
 
-Keywords: agent skills, muse skills, claude skills, codex skills, SKILL.md, ai agents, android skills, office skills, go skills.
+Keywords: agent skills, muse skills, claude skills, codex skills, SKILL.md, ai agents, android skills, office skills, analytics skills, go skills.
 
 Built by [Irfan Ahmmed](https://github.com/irfan420x) · [irfandev.cyou](https://www.irfandev.cyou) · Sister project: [Orion](https://github.com/irfan420x/orion-agent), a local-first AI OS agent.
 
-## Skills (48)
+## Skills (53)
 
+- [`ab-test-analyst`](ab-test-analyst/SKILL.md)
 - [`accessibility-engineer`](accessibility-engineer/SKILL.md)
 - [`agent-recovery-engineer`](agent-recovery-engineer/SKILL.md)
 - [`agent-tool-engineer`](agent-tool-engineer/SKILL.md)
@@ -23,9 +24,12 @@ Built by [Irfan Ahmmed](https://github.com/irfan420x) · [irfandev.cyou](https:/
 - [`canary-release-engineer`](canary-release-engineer/SKILL.md)
 - [`ci-pipeline-engineer`](ci-pipeline-engineer/SKILL.md)
 - [`cli-tool-developer`](cli-tool-developer/SKILL.md)
+- [`cohort-retention-analyst`](cohort-retention-analyst/SKILL.md)
+- [`conversion-funnel-engineer`](conversion-funnel-engineer/SKILL.md)
 - [`data-pipeline-engineer`](data-pipeline-engineer/SKILL.md)
 - [`dependency-review-engineer`](dependency-review-engineer/SKILL.md)
 - [`design-system-engineer`](design-system-engineer/SKILL.md)
+- [`event-log-auditor`](event-log-auditor/SKILL.md)
 - [`excel-formula-auditor`](excel-formula-auditor/SKILL.md)
 - [`excel-model-studio`](excel-model-studio/SKILL.md)
 - [`excel-reconciliation-engineer`](excel-reconciliation-engineer/SKILL.md)
@@ -42,6 +46,7 @@ Built by [Irfan Ahmmed](https://github.com/irfan420x) · [irfandev.cyou](https:/
 - [`powerpoint-layout-auditor`](powerpoint-layout-auditor/SKILL.md)
 - [`powerpoint-story-studio`](powerpoint-story-studio/SKILL.md)
 - [`python-architecture-engineer`](python-architecture-engineer/SKILL.md)
+- [`recurring-revenue-analyst`](recurring-revenue-analyst/SKILL.md)
 - [`release-engineer`](release-engineer/SKILL.md)
 - [`reliability-engineer`](reliability-engineer/SKILL.md)
 - [`retrieval-evaluation-engineer`](retrieval-evaluation-engineer/SKILL.md)
@@ -59,7 +64,7 @@ Built by [Irfan Ahmmed](https://github.com/irfan420x) · [irfandev.cyou](https:/
 
 ---
 
-<p align="center"><img src="assets/hub.svg" width="100%" alt="Skill Hub · 48 developer skills for Codex and Hermes Agent"></p>
+<p align="center"><img src="assets/hub.svg" width="100%" alt="Skill Hub · 53 developer skills for Codex and Hermes Agent"></p>
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
@@ -72,11 +77,13 @@ Built by [Irfan Ahmmed](https://github.com/irfan420x) · [irfandev.cyou](https:/
 
 # Skill Hub
 
-**48 standalone skills** for Codex and Hermes Agent. Each folder includes an English workflow, runnable source, example inputs, tests and Codex interface metadata. Install one skill or choose a set for your project.
+**53 standalone skills** for Codex and Hermes Agent. Each folder includes an English workflow, runnable source, example inputs, tests and Codex interface metadata. Install one skill or choose a set for your project.
 
-> **Version 8** · [Microsoft Office pack](#microsoft-office) · [Excel to PowerPoint and Word](OFFICE.md) · [48 practical exercises](EXERCISES.md) · [Run a drill](#practice-and-evaluation) · [Check your installation](#skill-packs)
+> **Version 10** · [Small-model comparison](evaluation/README.md) · [OpenAPI reference checks](api-contract-engineer/README.md) · [Product analytics](#product-analytics) · [Build an offline dashboard](ANALYTICS.md) · [53 field exercises](EXERCISES.md) · [Run a drill](#practice-and-evaluation)
 >
-> Eight new packages build, inspect and reconcile editable Office files. Each package includes regression tests and an exercise with expected evidence. Start with [form drift](browser-interaction-engineer/SKILL.md#local-exercise), [cache coverage](llm-cache-engineer/SKILL.md#local-exercise) or [clean video stills](video-production-studio/SKILL.md#local-exercise).
+> Practice answers now live outside the installed skills. Run `python3 hub.py run api-contract-engineer api-contract-engineer/examples/references.json` to reproduce the local reference comparison.
+>
+> **Microsoft Office** · [Eight Office skills](#microsoft-office) · [From Excel to PowerPoint and Word](OFFICE.md)
 
 > **Added in v6** · [Agent recovery](agent-recovery-engineer/) · [Streaming tools](streaming-tool-engineer/) · [MCP](mcp-server-developer/) · [Retrieval](retrieval-evaluation-engineer/) · [Offline web](offline-web-engineer/) · [Android frames](android-frame-engineer/) · [glTF](gltf-performance-engineer/) · [Subtitles](subtitle-timing-engineer/)
 
@@ -109,6 +116,20 @@ Start a fresh session in your project and try a specific request.
 
 > $agent-tool-engineer Reproduce the lost tool result in this local transcript. Fix the adapter and test out-of-order replies with fake tools.
 
+## Inspect one saved file
+
+For smaller models, the host can pass a selected file directly to the hub. The hub chooses among five local tools and prints the selected name on stderr. Stdout contains the tool's JSON. No model or network connection is required.
+
+```sh
+python3 hub.py inspect api-contract-engineer/examples/references.json
+python3 hub.py inspect llm-cache-engineer/examples/case.json
+python3 hub.py inspect agent-recovery-engineer/examples/case.json
+python3 hub.py inspect streaming-tool-engineer/examples/stream.sse
+python3 hub.py inspect android-frame-engineer/examples/case.json
+```
+
+For a raw Android log use `python3 hub.py inspect frames.txt --hz 120` with the captured rate. Inputs must be local files up to 32 MiB. JSON selection uses before/after, usage/responses, policies, sse or dump. Unknown or overlapping formats stop before dispatch. Use `hub.py run NAME` for explicit control. Inspect findings even after a successful exit.
+
 ## Practice and evaluation
 
 Pick a [field exercise](EXERCISES.md) and give the printed prompt to an agent with the corresponding skill installed. Ask for baseline evidence, one changed input and a reproducible check. For example, switch one completion ID in a saved event stream and verify that the adapter refuses to assemble the two responses together.
@@ -120,12 +141,13 @@ python3 hub.py drill --pack agents --json
 python3 hub.py drill --all --answers --json
 ```
 
-By default the command only reads the skill documents. `--answers` includes the expected evidence. The skills themselves contain the criteria, so these are open-book exercises. `--check` runs each selected package’s decision tests in a fresh temporary installation. It returns 1 for a failure, timeout, skip or fewer than two tests. Use `python3 hub.py test NAME` to see detailed failures. Browser checks need the [test dependencies](EVALUATION.md). Use the agent's actual artifacts and an independent input to grade its work.
+The command reads [the evaluator guide](EXERCISES.md) in the checkout. Only `--answers` prints the criteria. Install the selected package in a separate workspace and keep the guide with the evaluator. Use unseen inputs for comparisons because public examples and tests can suggest answers. `--check` runs each selected package’s decision tests in a fresh temporary installation. It returns 1 for a failure, timeout, skip or fewer than two tests. Use `python3 hub.py test NAME` to see detailed failures. Browser checks need the [test dependencies](EVALUATION.md). Use the agent's actual artifacts and an independent input to grade its work.
 
 ## Skill packs
 
 | Explore by task | Pack name | Skills |
 | --- | --- | ---: |
+| [Product analytics](#product-analytics) | `analytics` | 5 |
 | [Microsoft Office](#microsoft-office) | `office` | 8 |
 | [Agents and browsers](#agents-and-browsers) | `agents` | 8 |
 | [Video production](#video-production) | `video` | 4 |
@@ -167,6 +189,24 @@ python3 hub.py install android-compose-developer android-localization-engineer o
 ```
 
 ## Catalog
+
+### Product analytics
+
+[Build an offline review](ANALYTICS.md) using three CSV exports. The default run needs only Python 3.10+. Open the resulting `index.html` and compare the counts with `report.json`.
+
+```sh
+python3 analytics.py --out ../product-review
+python3 hub.py install --pack analytics --to ~/.agents/skills
+python3 hub.py drill --pack analytics --check
+```
+
+| Skill | Use it when | Working example |
+| --- | --- | --- |
+| [Event Log Auditor](event-log-auditor/) | Check event coverage, retries and outages | [CSV](event-log-auditor/examples/events.csv) |
+| [Conversion Funnel Engineer](conversion-funnel-engineer/) | Measure ordered conversion and stage losses | [CSV](conversion-funnel-engineer/examples/events.csv) |
+| [Cohort Retention Analyst](cohort-retention-analyst/) | Separate observed returns from pending days | [CSV](cohort-retention-analyst/examples/events.csv) |
+| [A/B Test Analyst](ab-test-analyst/) | Check allocation and quantify binary lift | [CSV](ab-test-analyst/examples/experiment.csv) |
+| [Recurring Revenue Analyst](recurring-revenue-analyst/) | Reconcile MRR movements and retention | [CSV](recurring-revenue-analyst/examples/mrr.csv) |
 
 ### Microsoft Office
 
